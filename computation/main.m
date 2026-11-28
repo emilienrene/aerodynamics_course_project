@@ -6,30 +6,30 @@ close all;
 
 projectRoot = fileparts(fileparts(mfilename('fullpath')));
 addpath(genpath(projectRoot));
-run("config/variables.m");
+run(fullfile(projectRoot, 'config', 'variables.m'));
 
+if ~exist('c', 'var'), c = 0.15; end
+if ~exist('u_infinity', 'var'), u_infinity = 1.0; end
 
 eq = equations();
 
-data = readtable('data/data4group20.dat', 'FileType', 'text');
+data = readtable(fullfile(projectRoot, 'data', 'data4group20.dat'), 'FileType', 'text');
 data.Cl_2D   = eq.cl2D(data.alpha);
 data.alpha_i = eq.inducedAngle(data.alpha, data.CL);
 data.w       = eq.downwash(data.alpha_i, u_infinity);
 data.cdi     = eq.cdi(data.CL, data.alpha_i);
 data.LD      = data.CL ./ data.cdi;
 
-%% 1. Restrict fit to linear / attached regime (avoid stall > 14 deg)
-linIdx = data.alpha >= -5 & data.alpha <= 10;
+%% 1. Fit (AR, h) in the attached-flow regime (-5 to 10 deg)
+linIdx    = data.alpha >= -5 & data.alpha <= 10;
 alpha_fit = data.alpha(linIdx);
 CL_fit    = data.CL(linIdx);
 
-%% 2. Fit (AR, h) using nonlinear least squares (fminsearch)
-N_modes = 20;
-lossFn = @(p) sum((eq.liftingLineGE(alpha_fit, p(1), p(2), c, N_modes) - CL_fit).^2);
+N_modes = 15;
+lossFn  = @(p) lossCoupled(p, eq, alpha_fit, CL_fit, c, u_infinity, N_modes);
 
-% Initial guess: [AR_guess, h_guess (m)]
-p0 = [4.0, 0.15];
-opts = optimset('Display', 'off');
+p0    = [4.0, 0.10];    % Initial guess: [AR, h (m)]
+opts  = optimset('Display', 'off');
 p_opt = fminsearch(lossFn, p0, opts);
 
 AR_opt = p_opt(1);
@@ -37,10 +37,13 @@ h_opt  = p_opt(2);
 fprintf('Fitted effective AR = %.3f, h = %.4f m (h/c = %.2f)\n', ...
     AR_opt, h_opt, h_opt / c);
 
-%% 3. Evaluate models and plot comparison
-data.CL_LLT_GE = eq.liftingLineGE(data.alpha, AR_opt, h_opt, c, N_modes);
-data.CL_2D_GE  = eq.lumpedVortex2D(data.alpha, h_opt, c);
+%% 2. Evaluate fitted curve and spanwise distributions at a chosen alpha
+data.CL_coupled = eq.coupledLLT_GE(data.alpha, AR_opt, h_opt, c, u_infinity, N_modes);
 
+alpha_plot = 8; % Angle of attack [deg] for spanwise distribution plots
+[~, dist] = eq.coupledLLT_GE(alpha_plot, AR_opt, h_opt, c, u_infinity, N_modes);
+
+%% 3. Plots
 p = plot_data();
 p.lift(data);
 p.moment(data);
@@ -178,3 +181,57 @@ fprintf('Drag Reduction vs Baseline at SAME C_L: %.1f%%\n', ...
 % Plot comparison of Baseline vs Opt 1 (High AR) vs Opt 2 (Enhanced)
 p.optimizedWing(x0, x_opt, x_opt2, eq, x0_matched);
 p.render3D(x0, x_opt, x_opt2);
+% Plot 2: Spanwise alpha_eff(y) and Gamma(y) distributions
+figure;
+subplot(2, 1, 1); hold on; grid on;
+plot(dist.y, dist.alpha_eff, 'b-o', 'LineWidth', 1.5, 'MarkerSize', 4);
+yline(alpha_plot, '--k', sprintf('Geometric \\alpha = %g^\\circ', alpha_plot));
+xlabel('Spanwise position y [m]');
+ylabel('\alpha_{eff} [deg]');
+title(sprintf('Spanwise Distributions at \\alpha = %g^\\circ (AR = %.2f, h/c = %.2f)', ...
+    alpha_plot, AR_opt, h_opt/c));
+
+subplot(2, 1, 2); hold on; grid on;
+plot(dist.y, dist.Gamma, 'r-o', 'LineWidth', 1.5, 'MarkerSize', 4);
+xlabel('Spanwise position y [m]');
+ylabel('\Gamma(y) [m^2/s]');
+
+%% Local helper function for bounded least squares
+
+%% Center of pressure estimation (x_cp / c)
+valid_cp = abs(data.CL) > 0.05;             % Avoid division by ~0 near alpha = 0
+
+data.xcp = NaN(height(data), 1);
+data.xcp(valid_cp) = eq.xcp(data.CL(valid_cp), data.CM_LE(valid_cp));
+
+% Propagated uncertainty from CLstd and CM_LEstd
+data.xcp_std = NaN(height(data), 1);
+data.xcp_std(valid_cp) = (1 ./ abs(data.CL(valid_cp))) .* sqrt( ...
+    data.CM_LEstd(valid_cp).^2 + ...
+    (data.xcp(valid_cp) .* data.CLstd(valid_cp)).^2 );
+
+% Mean x_cp / c in the attached regime (excluding |alpha| < 1 deg)
+att_idx = valid_cp & data.alpha >= -5 & data.alpha <= 10;
+fprintf('Mean experimental x_cp/c (attached): %.3f +/- %.3f (Theory: 0.250)\n', ...
+    mean(data.xcp(att_idx)), std(data.xcp(att_idx)));
+
+% Plot 3: Center of pressure vs angle of attack
+figure; hold on; grid on;
+errorbar(data.alpha, data.xcp, data.xcp_std, 'ko', 'DisplayName', 'Experiment x_{cp}/c');
+yline(0.25, 'r--', 'LineWidth', 1.6, 'DisplayName', 'Theory (c/4 = 0.25)');
+xlabel('\alpha [deg]');
+ylabel('x_{cp} / c');
+title('Center of Pressure Location vs. Angle of Attack');
+xlim([-6 21]); ylim([0.15 0.45]);
+legend('Location', 'northwest');
+
+function err = lossCoupled(p, eq, alpha_fit, CL_fit, c, U_inf, N)
+    AR = p(1);
+    h  = p(2);
+    if AR < 0.5 || AR > 20 || h < 0.1*c || h > 5*c
+        err = 1e9;
+        return;
+    end
+    CL_pred = eq.coupledLLT_GE(alpha_fit, AR, h, c, U_inf, N);
+    err = sum((CL_pred - CL_fit).^2);
+end

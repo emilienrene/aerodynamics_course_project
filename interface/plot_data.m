@@ -33,15 +33,13 @@ errorbar(data.alpha, data.CL, data.CLstd, 'ko', 'DisplayName', 'Experiment');
 plot(data.alpha, data.Cl_2D, '--', 'DisplayName', '2D Thin Airfoil');
 
 if nargin >= 3 && ~isempty(AR_opt) && ~isempty(h_opt)
-    legend_llt = sprintf('3D LLT + GE (AR=%.2f, h=%.3fm)', AR_opt, h_opt);
+    legend_llt = sprintf('Coupled LLT + GE (AR=%.2f, h=%.3fm)', AR_opt, h_opt);
 else
-    legend_llt = '3D LLT + GE';
+    legend_llt = 'Coupled LLT + GE';
 end
 
-plot(data.alpha, data.CL_LLT_GE, 'r-', 'LineWidth', 1.8, ...
+plot(data.alpha, data.CL_coupled, 'r-', 'LineWidth', 1.8, ...
     'DisplayName', legend_llt);
-plot(data.alpha, data.CL_2D_GE, 'b-.', 'LineWidth', 1.2, ...
-    'DisplayName', '2D Lumped Vortex + GE');
 xlabel('\alpha [deg]');
 ylabel('C_L');
 title('Lift coefficient comparison with Ground Effect');
