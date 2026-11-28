@@ -1,9 +1,17 @@
 function eq = equations()
+    % EQUATIONS Return function handles for aerodynamic models and objectives.
+    % eq = equations() provides cl2D, inducedAngle, downwash, cdi, dw,
+    % coupledLLT_GE, xcp, prandtlCoeff, computeLoss, wingConstraints,
+    % penalizedLoss, and penalizedLossFixedArea.
+    % cl2D and inducedAngle use degrees; downwash uses matching velocity units.
+    % xcp returns -CM_LE/CL; callers must mask near-zero lift coefficients.
+    % dw takes a circulation increment and spanwise coordinates and height
+    % in consistent units; its kernel is singular at y = y0.
 
     eq.cl2D = @(alpha) 2*pi .* deg2rad(alpha);
-    
+
     eq.inducedAngle = @(alpha, CL) alpha - rad2deg(CL ./ (2*pi));
-    
+
     eq.downwash = @(alpha_i, U) U .* deg2rad(alpha_i);
 
     eq.cdi = @(CL, alpha_i) CL .* deg2rad(alpha_i);
@@ -12,10 +20,8 @@ function eq = equations()
         1 ./ (y - y0) - ...
         (y - y0) ./ ((y - y0).^2 + (2*h).^2));
 
-    % Coupled 3D Prandtl Lifting-Line + 2D Lumped-Vortex Ground Effect
     eq.coupledLLT_GE = @solveCoupledLLT_GE;
 
-    % Center of pressure x_cp / c = -CM_LE / CL (masked where |CL| is near 0)
     eq.xcp = @(CL, CM_LE) -CM_LE ./ CL;
 
     eq.prandtlCoeff = @solvePrandtlCoeff;
@@ -31,15 +37,21 @@ function eq = equations()
 end
 
 function [CL, dist] = solveCoupledLLT_GE(alpha_deg, AR, h, c, U_inf, N)
+    % SOLVECOUPLEDLLT_GE Couple lifting-line and lumped-vortex ground effect.
+    % [CL, dist] = solveCoupledLLT_GE(alpha_deg, AR, h, c, U_inf, N)
+    % takes incidence in degrees, aspect ratio, height and chord in metres,
+    % speed in m/s, and the number of odd Fourier modes.
+    % U_inf defaults to 1 and N to 15. CL has the shape of alpha_deg.
+    % For nonempty alpha_deg, dist describes the last angle: y in metres,
+    % Gamma in m^2/s, and alpha_eff in degrees. Tip entries are padded zeros.
     if nargin < 5 || isempty(U_inf), U_inf = 1.0; end
     if nargin < 6 || isempty(N),     N = 15;      end
 
     b = AR * c;
     beta = c / h;
-    n = 1:2:(2*N - 1);                      % Odd Fourier modes
-    theta = (1:N)' * (pi / (2*N));          % Half-span collocation points (0, pi/2]
+    n = 1:2:(2*N - 1);
+    theta = (1:N)' * (pi / (2*N));
 
-    % Downwash matrix W_mat such that alpha_i = W_mat * A
     M_quad = 200;
     dtheta = pi / M_quad;
     theta_q = ((1:M_quad) - 0.5) * dtheta;
@@ -52,7 +64,6 @@ function [CL, dist] = solveCoupledLLT_GE(alpha_deg, AR, h, c, U_inf, N)
     W_mat  = (sin_nt ./ sin(theta) - I_img) .* n;
     M_lin  = (2*AR / pi) .* sin_nt + W_mat;
 
-    % Half-span quadrature grid [0, pi/2] for CL integration
     dth_h = (pi/2) / 100;
     th_h  = ((1:100) - 0.5)' * dth_h;
     sin_nt_h = sin(th_h * n);
@@ -62,16 +73,13 @@ function [CL, dist] = solveCoupledLLT_GE(alpha_deg, AR, h, c, U_inf, N)
     for idx = 1:numel(alpha_deg)
         a_rad = deg2rad(alpha_deg(idx));
 
-        % Start from linear 3D LLT + GE solution
         A = M_lin \ (a_rad * ones(N, 1));
 
-        % Newton-Raphson coupling loop
         for iter = 1:20
             alpha_eff = a_rad - W_mat * A;
             s = sin(alpha_eff);
             u = cos(alpha_eff);
 
-            % 2D lumped-vortex circulation and derivative w.r.t. alpha_eff
             num  = (1 + beta^2/16) .* s - (beta/2) .* s.^2;
             den  = 1 - (beta/4) .* s;
             dnum = (1 + beta^2/16) - beta .* s;
@@ -80,7 +88,6 @@ function [CL, dist] = solveCoupledLLT_GE(alpha_deg, AR, h, c, U_inf, N)
             gamma_2D  = pi .* (num ./ den);
             dgamma_da = pi .* ((dnum .* den - num .* dden) ./ (den.^2)) .* u;
 
-            % Residual and Jacobian
             R = 2*AR * (sin_nt * A) - gamma_2D;
             J = 2*AR * sin_nt + (dgamma_da .* W_mat);
 
@@ -92,19 +99,16 @@ function [CL, dist] = solveCoupledLLT_GE(alpha_deg, AR, h, c, U_inf, N)
             end
         end
 
-        % Integrate nonlinear sectional lift over half-span
         gamma_hat_h = 2 * AR * (sin_nt_h * A);
         CL(idx) = 2 * sum(gamma_hat_h .* (1 - (beta/(4*pi)) .* gamma_hat_h) ...
                           .* sin(th_h)) * dth_h;
     end
 
-    % Build full-span distributions for the last evaluated angle of attack
     if nargout > 1
-        y_half = (b/2) * cos(theta);                        % from +b/2 toward 0
-        Gamma_half = 2 * b * U_inf * (sin_nt * A);          % [m^2/s]
-        alpha_eff_deg = rad2deg(a_rad - W_mat * A);         % [deg]
+        y_half = (b/2) * cos(theta);
+        Gamma_half = 2 * b * U_inf * (sin_nt * A);
+        alpha_eff_deg = rad2deg(a_rad - W_mat * A);
 
-        % Mirror half-span to full span [-b/2, +b/2] and include wingtips (Gamma = 0)
         dist.y = [-b/2; -y_half; flipud(y_half(1:end-1)); b/2];
         dist.Gamma = [0; Gamma_half; flipud(Gamma_half(1:end-1)); 0];
         dist.alpha_eff = [0; alpha_eff_deg; flipud(alpha_eff_deg(1:end-1)); 0];
@@ -112,110 +116,112 @@ function [CL, dist] = solveCoupledLLT_GE(alpha_deg, AR, h, c, U_inf, N)
 end
 
 function [CDi, CL, alpha_eff] = computeLoss(x, N)
+    % COMPUTELOSS Evaluate induced drag, lift, and effective incidence.
+    % [CDi, CL, alpha_eff] = computeLoss(x, N) uses
+    % x = [span, rootChord, taperRatio, tipTwist, rootIncidence],
+    % with lengths in metres and angles in radians. N defaults to 15.
+    % CDi and CL are scalar coefficients; alpha_eff is an N-element
+    % column in degrees, ordered from near the tip to the root.
     if nargin < 2, N = 15; end
-    
-    % Unpack design variables
+
     b        = x(1);
     c_root   = x(2);
     lambda   = x(3);
     delta_tw = x(4);
     alpha_rt = x(5);
-    
-    % Geometry
+
     AR = 2 * b / (c_root * (1 + lambda));
     a_inf = 2 * pi;
-    
-    n = 1:2:(2*N - 1);                      % 1 x N
-    theta = (1:N)' * (pi / (2*N));          % N x 1
-    
-    c_dist = c_root * (1 - (1 - lambda) * cos(theta)); % N x 1
-    alpha_dist = alpha_rt + delta_tw * cos(theta);     % N x 1
-    
-    % Downwash matrix: W = (sin(n*theta) / sin(theta)) .* n
-    sin_nt = sin(theta * n);                % N x N
+
+    n = 1:2:(2*N - 1);
+    theta = (1:N)' * (pi / (2*N));
+
+    c_dist = c_root * (1 - (1 - lambda) * cos(theta));
+    alpha_dist = alpha_rt + delta_tw * cos(theta);
+
+    sin_nt = sin(theta * n);
     W_mat = (sin_nt ./ sin(theta)) .* n;
-    
-    % Matrix M
+
     M = (4*b ./ (a_inf * c_dist)) .* sin_nt + W_mat;
-    
-    % Solve Fourier coefficients
-    A = M \ alpha_dist;                     % N x 1
-    
-    % Outputs
+
+    A = M \ alpha_dist;
+
     CL  = pi * AR * A(1);
     CDi = pi * AR * sum(n' .* (A.^2));
-    
-    % Effective angle of attack across span [deg]
-    alpha_i = W_mat * A;                       % downwash angle [rad]
-    alpha_eff = rad2deg(alpha_dist - alpha_i); % effective AoA [deg]
+
+    alpha_i = W_mat * A;
+    alpha_eff = rad2deg(alpha_dist - alpha_i);
 end
 
 function A = solvePrandtlCoeff(mu, alpha_net, theta, n_modes)
-% Solves for Fourier coefficients [A1, A3, A5, A7, ...] using Prandtl's integral formula
-% Inputs:
-%   mu        : Dimensionless chord mu(theta) = c(theta)*a_inf / (4*b) (vector or function handle)
-%   alpha_net : Net geometric incidence [rad] (alpha(theta) - alpha_0) (vector or scalar)
-%   theta     : Collocation angles on half-span [0, pi/2] (vector)
-%   n_modes   : Odd harmonic numbers (default: [1, 3, 5, 7])
+    % SOLVEPRANDTLCOEFF Solve the Fourier lifting-line system.
+    % A = solvePrandtlCoeff(mu, alpha_net, theta, n_modes) accepts
+    % dimensionless mu = chord*a_inf/(4*span) as a scalar, vector, or
+    % function of theta. alpha_net is scalar or vector incidence in radians.
+    % theta contains half-span collocation angles in radians.
+    % n_modes defaults to [1, 3, 5, 7]; A contains the fitted coefficients.
 
 if nargin < 4, n_modes = [1, 3, 5, 7]; end
 
-    % Ensure column vectors
     theta = theta(:);
     if isa(mu, 'function_handle')
         mu = mu(theta);
     end
     mu = mu(:);
-    
+
     if isscalar(alpha_net)
         alpha_net = alpha_net * ones(size(theta));
     else
         alpha_net = alpha_net(:);
     end
-    
-    % Left-hand side: mu(theta) * (alpha - alpha0) * sin(theta)
+
     b_vec = mu .* alpha_net .* sin(theta);
-    
-    % Right-hand side matrix: sin(n*theta) * (sin(theta) + n*mu(theta))
+
     M_mat = zeros(length(theta), length(n_modes));
     for k = 1:length(n_modes)
         n = n_modes(k);
         M_mat(:, k) = sin(n * theta) .* (sin(theta) + n * mu);
     end
-    
-    % Linear least-squares solve: M_mat * A = b_vec
+
     A = M_mat \ b_vec;
 
 end
 
 function [c_ineq, c_eq] = wingConstraints(x, initial_C_L, N)
+    % WINGCONSTRAINTS Return wing-design inequality and equality residuals.
+    % [c_ineq, c_eq] = wingConstraints(x, initial_C_L, N) uses the design
+    % vector and units of computeLoss. Defaults are initial_C_L = 0.582
+    % and N = 15. Feasibility requires c_ineq <= 0 and c_eq = 0.
+    % Limits are area <= 0.18 m^2, tip chord >= 0.05 m, effective incidence
+    % <= 14 degrees, and CL = 1.1*initial_C_L.
     if nargin < 2 || isempty(initial_C_L), initial_C_L = 0.582; end
     if nargin < 3 || isempty(N), N = 15; end
 
-    % Unpack design variables
     b      = x(1);
     c_root = x(2);
     lambda = x(3);
 
-    % Forward solver
     [~, CL, alpha_eff] = computeLoss(x, N);
 
-    % 1. Target lift constraint (+10% of initial C_L)
     CL_target = 1.1 * initial_C_L;
     c_eq = CL - CL_target;
 
-    % 2. Inequality constraints [c_ineq <= 0]
-    S = 0.5 * c_root * (1 + lambda) * b;    % Planform area
-    c_tip = lambda * c_root;                 % Tip chord
+    S = 0.5 * c_root * (1 + lambda) * b;
+    c_tip = lambda * c_root;
 
     c_ineq = [
-        S - 0.18;                           % Area <= 0.18 m^2
-        0.05 - c_tip;                       % Tip chord >= 0.05 m
-        max(alpha_eff) - 14.0               % Effective AoA <= 14 deg (anti-stall)
+        S - 0.18;
+        0.05 - c_tip;
+        max(alpha_eff) - 14.0
     ];
 end
 
 function cost = penalizedObjective(x, initial_C_L, N)
+    % PENALIZEDOBJECTIVE Add constraint penalties to induced drag.
+    % cost = penalizedObjective(x, initial_C_L, N) uses the design vector
+    % and units of computeLoss, wingConstraints, and box-bound penalties.
+    % initial_C_L defaults to 0.582 and N to 15. The scalar cost is for
+    % unconstrained minimization; penalties do not guarantee feasibility.
     if nargin < 2 || isempty(initial_C_L), initial_C_L = 0.582; end
     if nargin < 3 || isempty(N), N = 15; end
 
@@ -225,7 +231,6 @@ function cost = penalizedObjective(x, initial_C_L, N)
     delta_tw = x(4);
     alpha_rt = x(5);
 
-    % Guard against unphysical negative/zero dimensions
     if b <= 0.05 || c_root <= 0.01 || lambda <= 0.01
         cost = 1e6;
         return;
@@ -234,7 +239,6 @@ function cost = penalizedObjective(x, initial_C_L, N)
     [CDi, ~, ~] = computeLoss(x, N);
     [c_ineq, c_eq] = wingConstraints(x, initial_C_L, N);
 
-    % Penalty weights
     w_eq   = 500.0;
     w_ineq = 5000.0;
     w_bnd  = 5000.0;
@@ -242,7 +246,6 @@ function cost = penalizedObjective(x, initial_C_L, N)
     pen_eq = w_eq * (c_eq^2);
     pen_ineq = w_ineq * sum(max(0, c_ineq).^2);
 
-    % Box bounds penalties
     pen_bounds = 0;
     pen_bounds = pen_bounds + w_bnd * (max(0, b - 0.60)^2 + max(0, 0.20 - b)^2);
     pen_bounds = pen_bounds + w_bnd * (max(0, c_root - 0.50)^2 + max(0, 0.05 - c_root)^2);
@@ -254,6 +257,13 @@ function cost = penalizedObjective(x, initial_C_L, N)
 end
 
 function cost = penalizedObjectiveFixedArea(p, initial_C_L, N, S_target)
+    % PENALIZEDOBJECTIVEFIXEDAREA Evaluate a fixed-area wing objective.
+    % cost = penalizedObjectiveFixedArea(p, initial_C_L, N, S_target)
+    % uses p = [taperRatio, tipTwist, rootIncidence], with angles in radians.
+    % Span is fixed at 0.60 m; S_target is area in m^2. Defaults are
+    % initial_C_L = 0.582, N = 15, and S_target = 0.09.
+    % The scalar cost combines induced drag with lift, tip-chord,
+    % effective-incidence, washout, taper, and root-incidence penalties.
     if nargin < 2 || isempty(initial_C_L), initial_C_L = 0.582; end
     if nargin < 3 || isempty(N), N = 15; end
     if nargin < 4 || isempty(S_target), S_target = 0.09; end
@@ -262,9 +272,8 @@ function cost = penalizedObjectiveFixedArea(p, initial_C_L, N, S_target)
     delta_tw = p(2);
     alpha_rt = p(3);
 
-    % Fixed geometry: b = 0.60 m, area = S_target
     b = 0.60;
-    
+
     if lambda <= 0.05 || lambda > 1.2
         cost = 1e6;
         return;
@@ -278,38 +287,32 @@ function cost = penalizedObjectiveFixedArea(p, initial_C_L, N, S_target)
 
     CL_target = 1.1 * initial_C_L;
 
-    % Weights
     w_eq = 2000.0;
     w_ineq = 5000.0;
 
     pen = 0;
-    % Equality: Target lift
+
     pen = pen + w_eq * (CL - CL_target)^2;
 
-    % Inequality 1: Tip chord >= 0.05 m
     if c_tip < 0.05
         pen = pen + w_ineq * (0.05 - c_tip)^2;
     end
 
-    % Inequality 2: Max stall limit <= 14 deg
     if max(alpha_eff) > 14.0
         pen = pen + w_ineq * (max(alpha_eff) - 14.0)^2;
     end
 
-    % Inequality 3: Root-first stall margin (Washout >= 2 deg, i.e., delta_tw <= -2 deg)
     tw_deg = rad2deg(delta_tw);
     if tw_deg > -2.0
         pen = pen + w_ineq * (tw_deg - (-2.0))^2;
     end
 
-    % Taper bounds [0.20, 1.00]
     if lambda > 1.00
         pen = pen + w_ineq * (lambda - 1.00)^2;
     elseif lambda < 0.20
         pen = pen + w_ineq * (0.20 - lambda)^2;
     end
 
-    % Alpha_root bounds [0, 14 deg]
     if alpha_rt < 0
         pen = pen + w_ineq * (-alpha_rt)^2;
     elseif alpha_rt > deg2rad(14)

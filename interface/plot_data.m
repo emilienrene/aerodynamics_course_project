@@ -1,4 +1,11 @@
 function p = plot_data()
+    % PLOT_DATA Return handles for all project plotting operations.
+    % p = plot_data() exposes closeAll, lift, moment, comparison, ld,
+    % optimizedWing, render3D, spanwise, and centerOfPressure.
+    % Plot functions create figures and return no values.
+p.closeAll = @closePlots;
+p.spanwise = @plotSpanwise;
+p.centerOfPressure = @plotCenterOfPressure;
 p.lift = @plotLift;
 p.moment = @plotMoment;
 p.comparison = @plotComparison;
@@ -8,6 +15,8 @@ p.render3D = @plotWing3D;
 end
 
 function plotLift(data)
+    % PLOTLIFT Plot measured and ideal two-dimensional lift.
+    % plotLift(data) requires table columns alpha in degrees, CL, and Cl_2D.
 figure; theme("light");
 plot(data.alpha, data.CL, 'o-', ...
     data.alpha, data.Cl_2D, 'o-');
@@ -19,6 +28,8 @@ grid on;
 end
 
 function plotMoment(data)
+    % PLOTMOMENT Plot leading-edge moment against incidence.
+    % plotMoment(data) requires table columns alpha in degrees and CM_LE.
 figure; theme("light");
 plot(data.alpha, data.CM_LE, 'o-');
 xlabel('\alpha (°)');
@@ -28,6 +39,10 @@ grid on;
 end
 
 function plotComparison(data, AR_opt, h_opt)
+    % PLOTCOMPARISON Compare measured lift with the coupled-flow fit.
+    % plotComparison(data, AR_opt, h_opt) requires alpha in degrees,
+    % CL, CLstd, Cl_2D, and CL_coupled. Optional AR_opt and h_opt
+    % (height in metres) annotate the legend.
 figure; theme("light"); hold on; grid on;
 errorbar(data.alpha, data.CL, data.CLstd, 'ko', 'DisplayName', 'Experiment');
 plot(data.alpha, data.Cl_2D, '--', 'DisplayName', '2D Thin Airfoil');
@@ -49,8 +64,10 @@ legend('Location', 'northwest');
 end
 
 function plotLD(data)
+    % PLOTLD Plot lift-to-induced-drag ratio for 0 < alpha <= 14 degrees.
+    % plotLD(data) uses alpha and LD, or computes CL./cdi when LD is absent.
 figure; theme("light"); hold on; grid on;
-% Filter to positive lift region to avoid dividing by ~0 around alpha = 0
+
 validIdx = data.alpha > 0 & data.alpha <= 14;
 if ismember('LD', data.Properties.VariableNames)
     ld_vals = data.LD(validIdx);
@@ -67,6 +84,13 @@ legend('Location', 'northeast');
 end
 
 function plotOptimizedWing(x0, x_opt1, x_opt2, eq, x0_matched)
+    % PLOTOPTIMIZEDWING Compare planforms and effective incidence.
+    % plotOptimizedWing(x0, x_opt1, x_opt2, eq, x0_matched) accepts
+    % design vectors [span, rootChord, taperRatio, tipTwist, rootIncidence]
+    % with lengths in metres and angles in radians; eq comes from equations().
+    % x_opt2 and x0_matched may be empty. The three-argument form
+    % plotOptimizedWing(x0, x_opt1, eq) compares only two wings.
+    % Aerodynamics are evaluated with 15 Fourier modes.
 if nargin < 4
     eq = x_opt2;
     x_opt2 = [];
@@ -78,9 +102,8 @@ end
 figure('Name', 'Wing Optimization Planform & Aerodynamics', 'Position', [100, 100, 1000, 600]);
 theme("light");
 theta = (1:15)' * (pi / (2*15));
-eta = cos(theta); % 2y/b
+eta = cos(theta);
 
-% Evaluate baseline and opt1
 [CDi0, CL0, aeff0] = eq.computeLoss(x0, 15);
 [CDi1, CL1, aeff1] = eq.computeLoss(x_opt1, 15);
 
@@ -91,7 +114,6 @@ c_dist1 = c1 * (1 - (1 - lam1)*eta);
 y0 = (b0/2) * eta;
 y1 = (b1/2) * eta;
 
-% 1. Planform half-span geometry
 subplot(2, 1, 1); hold on; grid on;
 plot(y0,  c_dist0/2, 'k--', y0, -c_dist0/2, 'k--', 'LineWidth', 1.2, 'DisplayName', 'Baseline Rectangular (AR=4.0)');
 plot(y1,  c_dist1/2, 'b-',  y1, -c_dist1/2, 'b-',  'LineWidth', 1.8, ...
@@ -112,7 +134,6 @@ title('Half-Span Wing Planform Comparison');
 axis equal;
 legend('Location', 'northeast');
 
-% 2. Effective Angle of Attack Distribution
 subplot(2, 1, 2); hold on; grid on;
 plot(eta, aeff0, 'k--', 'LineWidth', 1.2, 'DisplayName', sprintf('Baseline \\alpha_{eff} (C_L=%.3f, C_{Di}=%.4f)', CL0, CDi0));
 
@@ -136,6 +157,10 @@ legend('Location', 'northwest');
 end
 
 function plotWing3D(x0, x_opt1, x_opt2)
+    % PLOTWING3D Render baseline and optimized NACA 0018 wings.
+    % plotWing3D(x0, x_opt1, x_opt2) takes design vectors
+    % [span, rootChord, taperRatio, tipTwist, rootIncidence], with
+    % lengths in metres and angles in radians. x_opt2 is optional.
 if nargin >= 3 && ~isempty(x_opt2)
     n_plots = 3;
     fig_w = 1400;
@@ -150,7 +175,6 @@ theme("light");
 [X0, Y0, Z0] = generateWingMesh(x0);
 [X1, Y1, Z1] = generateWingMesh(x_opt1);
 
-% 1. Baseline Wing
 subplot(1, n_plots, 1);
 surf(X0, Y0, Z0, 'FaceColor', [0.75, 0.78, 0.82], 'EdgeColor', [0.35, 0.4, 0.45], ...
     'EdgeAlpha', 0.25, 'FaceAlpha', 0.95);
@@ -160,7 +184,6 @@ xlabel('X [m]'); ylabel('Y [m]'); zlabel('Z [m]');
 title(sprintf('Baseline Rectangular\nb=%.2fm, c=%.2fm, AR=4.0\nUntwisted', x0(1), x0(2)), 'FontSize', 10);
 zlim([-0.1 0.1]);
 
-% 2. Opt 1: Original Constraints (High AR)
 subplot(1, n_plots, 2);
 surf(X1, Y1, Z1, Z1, 'EdgeColor', [0.15, 0.25, 0.45], ...
     'EdgeAlpha', 0.25, 'FaceAlpha', 0.95);
@@ -174,7 +197,6 @@ title(sprintf('Opt 1: Original (High AR)\nb=%.2fm, AR=%.1f\nc_{root}=%.3fm, \\la
     x_opt1(1), AR1, x_opt1(2), x_opt1(3)), 'FontSize', 10);
 zlim([-0.1 0.1]);
 
-% 3. Opt 2: Enhanced Constraints (Fixed Area & Root-First Stall)
 if n_plots == 3
     [X2, Y2, Z2] = generateWingMesh(x_opt2);
     subplot(1, 3, 3);
@@ -193,16 +215,20 @@ end
 end
 
 function [X, Y, Z] = generateWingMesh(x_params)
+    % GENERATEWINGMESH Build a twisted, tapered NACA 0018 surface.
+    % [X, Y, Z] = generateWingMesh(x_params) uses
+    % x_params = [span, rootChord, taperRatio, tipTwist, rootIncidence],
+    % with lengths in metres and angles in radians. Outputs are matching
+    % 79-by-51 surface coordinate arrays in metres.
 b        = x_params(1);
 c_root   = x_params(2);
 lambda   = x_params(3);
 delta_tw = x_params(4);
 alpha_rt = x_params(5);
 
-% NACA 0018 coordinates
 t_naca = 0.18;
 beta = linspace(0, pi, 40);
-xc_half = 0.5 * (1 - cos(beta)); % 0 to 1 with cosine spacing
+xc_half = 0.5 * (1 - cos(beta));
 
 yt = 5 * t_naca * (0.2969*sqrt(xc_half) - 0.1260*xc_half ...
     - 0.3516*(xc_half.^2) + 0.2843*(xc_half.^3) - 0.1036*(xc_half.^4));
@@ -211,7 +237,6 @@ xc = [fliplr(xc_half), xc_half(2:end)];
 zc = [-fliplr(yt), yt(2:end)];
 n_chord = length(xc);
 
-% Spanwise stations across full span [-b/2 to +b/2]
 n_span = 51;
 y_stations = linspace(-b/2, b/2, n_span);
 
@@ -221,21 +246,60 @@ Z = zeros(n_chord, n_span);
 
 for j = 1:n_span
     y_val = y_stations(j);
-    eta = 2 * abs(y_val) / b; % 0 at root, 1 at tip
-    
+    eta = 2 * abs(y_val) / b;
+
     local_chord = c_root * (1 - (1 - lambda) * eta);
     local_alpha = alpha_rt + delta_tw * eta;
-    
-    % Keep quarter-chord line straight (unswept aerodynamic axis)
+
     x_le = 0.25 * (c_root - local_chord);
     x_raw = x_le + xc * local_chord;
     z_raw = zc * local_chord;
-    
-    % Rotate around local quarter-chord
+
     x_qc = x_le + 0.25 * local_chord;
-    
+
     X(:, j) = x_qc + (x_raw - x_qc)*cos(local_alpha) + z_raw*sin(local_alpha);
     Y(:, j) = y_val;
     Z(:, j) = -(x_raw - x_qc)*sin(local_alpha) + z_raw*cos(local_alpha);
 end
+end
+
+function closePlots()
+    % CLOSEPLOTS Close the figures from the previous analysis run.
+    % closePlots() calls close all and returns no values.
+close all;
+end
+
+function plotSpanwise(dist, alpha_plot, AR_opt, h_opt, c)
+    % PLOTSPANWISE Plot effective incidence and circulation across the span.
+    % plotSpanwise(dist, alpha_plot, AR_opt, h_opt, c) uses dist.y in
+    % metres, dist.alpha_eff in degrees, and dist.Gamma in m^2/s.
+    % alpha_plot is geometric incidence in degrees; AR_opt is aspect ratio;
+    % h_opt and c are height and chord in metres.
+figure;
+subplot(2, 1, 1); hold on; grid on;
+plot(dist.y, dist.alpha_eff, 'b-o', 'LineWidth', 1.5, 'MarkerSize', 4);
+yline(alpha_plot, '--k', sprintf('Geometric \\alpha = %g^\\circ', alpha_plot));
+xlabel('Spanwise position y [m]');
+ylabel('\alpha_{eff} [deg]');
+title(sprintf('Spanwise Distributions at \\alpha = %g^\\circ (AR = %.2f, h/c = %.2f)', ...
+    alpha_plot, AR_opt, h_opt/c));
+
+subplot(2, 1, 2); hold on; grid on;
+plot(dist.y, dist.Gamma, 'r-o', 'LineWidth', 1.5, 'MarkerSize', 4);
+xlabel('Spanwise position y [m]');
+ylabel('\Gamma(y) [m^2/s]');
+end
+
+function plotCenterOfPressure(data)
+    % PLOTCENTEROFPRESSURE Plot normalized pressure-centre position.
+    % plotCenterOfPressure(data) requires alpha in degrees, xcp = x_cp/c,
+    % and xcp_std. A reference line marks the quarter-chord position.
+figure; hold on; grid on;
+errorbar(data.alpha, data.xcp, data.xcp_std, 'ko', 'DisplayName', 'Experiment x_{cp}/c');
+yline(0.25, 'r--', 'LineWidth', 1.6, 'DisplayName', 'Theory (c/4 = 0.25)');
+xlabel('\alpha [deg]');
+ylabel('x_{cp} / c');
+title('Center of Pressure Location vs. Angle of Attack');
+xlim([-6 21]); ylim([0.15 0.45]);
+legend('Location', 'northwest');
 end
