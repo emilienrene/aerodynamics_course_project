@@ -6,6 +6,8 @@ function eq = equations()
     
     eq.downwash = @(alpha_i, U) U .* deg2rad(alpha_i);
 
+    eq.cdi = @(CL, alpha_i) CL .* deg2rad(alpha_i);
+
     eq.dw = @(dgamma, y, y0, h) -(dgamma ./ (4*pi)) .* ( ...
         1 ./ (y - y0) - ...
         (y - y0) ./ ((y - y0).^2 + (2*h).^2));
@@ -15,6 +17,16 @@ function eq = equations()
     eq.liftingLineLLT_GE = @ solveCoupledLLT_GE;
 
     eq.lumpedVortex2D = @solveLumpedVortex2D;
+
+    eq.prandtlCoeff = @solvePrandtlCoeff;
+
+    eq.computeLoss   = @computeLoss;
+
+    eq.wingConstraints = @wingConstraints;
+
+    eq.penalizedLoss = @penalizedObjective;
+
+    eq.penalizedLossFixedArea = @penalizedObjectiveFixedArea;
 
 end
 
@@ -138,4 +150,212 @@ function CL = solveCoupledLLT_GE(alpha_deg, AR, h, c, N)
         CL(idx) = 2 * sum(gamma_hat_h .* (1 - (beta/(4*pi)) .* gamma_hat_h) ...
                           .* sin(th_h)) * dth_h;
     end
+end
+
+function [CDi, CL, alpha_eff] = computeLoss(x, N)
+    if nargin < 2, N = 15; end
+    
+    % Unpack design variables
+    b        = x(1);
+    c_root   = x(2);
+    lambda   = x(3);
+    delta_tw = x(4);
+    alpha_rt = x(5);
+    
+    % Geometry
+    AR = 2 * b / (c_root * (1 + lambda));
+    a_inf = 2 * pi;
+    
+    n = 1:2:(2*N - 1);                      % 1 x N
+    theta = (1:N)' * (pi / (2*N));          % N x 1
+    
+    c_dist = c_root * (1 - (1 - lambda) * cos(theta)); % N x 1
+    alpha_dist = alpha_rt + delta_tw * cos(theta);     % N x 1
+    
+    % Downwash matrix: W = (sin(n*theta) / sin(theta)) .* n
+    sin_nt = sin(theta * n);                % N x N
+    W_mat = (sin_nt ./ sin(theta)) .* n;
+    
+    % Matrix M
+    M = (4*b ./ (a_inf * c_dist)) .* sin_nt + W_mat;
+    
+    % Solve Fourier coefficients
+    A = M \ alpha_dist;                     % N x 1
+    
+    % Outputs
+    CL  = pi * AR * A(1);
+    CDi = pi * AR * sum(n' .* (A.^2));
+    
+    % Effective angle of attack across span [deg]
+    alpha_i = W_mat * A;                       % downwash angle [rad]
+    alpha_eff = rad2deg(alpha_dist - alpha_i); % effective AoA [deg]
+end
+
+function A = solvePrandtlCoeff(mu, alpha_net, theta, n_modes)
+% Solves for Fourier coefficients [A1, A3, A5, A7, ...] using Prandtl's integral formula
+% Inputs:
+%   mu        : Dimensionless chord mu(theta) = c(theta)*a_inf / (4*b) (vector or function handle)
+%   alpha_net : Net geometric incidence [rad] (alpha(theta) - alpha_0) (vector or scalar)
+%   theta     : Collocation angles on half-span [0, pi/2] (vector)
+%   n_modes   : Odd harmonic numbers (default: [1, 3, 5, 7])
+
+if nargin < 4, n_modes = [1, 3, 5, 7]; end
+
+    % Ensure column vectors
+    theta = theta(:);
+    if isa(mu, 'function_handle')
+        mu = mu(theta);
+    end
+    mu = mu(:);
+    
+    if isscalar(alpha_net)
+        alpha_net = alpha_net * ones(size(theta));
+    else
+        alpha_net = alpha_net(:);
+    end
+    
+    % Left-hand side: mu(theta) * (alpha - alpha0) * sin(theta)
+    b_vec = mu .* alpha_net .* sin(theta);
+    
+    % Right-hand side matrix: sin(n*theta) * (sin(theta) + n*mu(theta))
+    M_mat = zeros(length(theta), length(n_modes));
+    for k = 1:length(n_modes)
+        n = n_modes(k);
+        M_mat(:, k) = sin(n * theta) .* (sin(theta) + n * mu);
+    end
+    
+    % Linear least-squares solve: M_mat * A = b_vec
+    A = M_mat \ b_vec;
+
+end
+
+function [c_ineq, c_eq] = wingConstraints(x, initial_C_L, N)
+    if nargin < 2 || isempty(initial_C_L), initial_C_L = 0.582; end
+    if nargin < 3 || isempty(N), N = 15; end
+
+    % Unpack design variables
+    b      = x(1);
+    c_root = x(2);
+    lambda = x(3);
+
+    % Forward solver
+    [~, CL, alpha_eff] = computeLoss(x, N);
+
+    % 1. Target lift constraint (+10% of initial C_L)
+    CL_target = 1.1 * initial_C_L;
+    c_eq = CL - CL_target;
+
+    % 2. Inequality constraints [c_ineq <= 0]
+    S = 0.5 * c_root * (1 + lambda) * b;    % Planform area
+    c_tip = lambda * c_root;                 % Tip chord
+
+    c_ineq = [
+        S - 0.18;                           % Area <= 0.18 m^2
+        0.05 - c_tip;                       % Tip chord >= 0.05 m
+        max(alpha_eff) - 14.0               % Effective AoA <= 14 deg (anti-stall)
+    ];
+end
+
+function cost = penalizedObjective(x, initial_C_L, N)
+    if nargin < 2 || isempty(initial_C_L), initial_C_L = 0.582; end
+    if nargin < 3 || isempty(N), N = 15; end
+
+    b        = x(1);
+    c_root   = x(2);
+    lambda   = x(3);
+    delta_tw = x(4);
+    alpha_rt = x(5);
+
+    % Guard against unphysical negative/zero dimensions
+    if b <= 0.05 || c_root <= 0.01 || lambda <= 0.01
+        cost = 1e6;
+        return;
+    end
+
+    [CDi, ~, ~] = computeLoss(x, N);
+    [c_ineq, c_eq] = wingConstraints(x, initial_C_L, N);
+
+    % Penalty weights
+    w_eq   = 500.0;
+    w_ineq = 5000.0;
+    w_bnd  = 5000.0;
+
+    pen_eq = w_eq * (c_eq^2);
+    pen_ineq = w_ineq * sum(max(0, c_ineq).^2);
+
+    % Box bounds penalties
+    pen_bounds = 0;
+    pen_bounds = pen_bounds + w_bnd * (max(0, b - 0.60)^2 + max(0, 0.20 - b)^2);
+    pen_bounds = pen_bounds + w_bnd * (max(0, c_root - 0.50)^2 + max(0, 0.05 - c_root)^2);
+    pen_bounds = pen_bounds + w_bnd * (max(0, lambda - 1.00)^2 + max(0, 0.10 - lambda)^2);
+    pen_bounds = pen_bounds + w_bnd * (max(0, delta_tw - deg2rad(5))^2 + max(0, deg2rad(-10) - delta_tw)^2);
+    pen_bounds = pen_bounds + w_bnd * (max(0, alpha_rt - deg2rad(14))^2 + max(0, -alpha_rt)^2);
+
+    cost = CDi + pen_eq + pen_ineq + pen_bounds;
+end
+
+function cost = penalizedObjectiveFixedArea(p, initial_C_L, N, S_target)
+    if nargin < 2 || isempty(initial_C_L), initial_C_L = 0.582; end
+    if nargin < 3 || isempty(N), N = 15; end
+    if nargin < 4 || isempty(S_target), S_target = 0.09; end
+
+    lambda   = p(1);
+    delta_tw = p(2);
+    alpha_rt = p(3);
+
+    % Fixed geometry: b = 0.60 m, area = S_target
+    b = 0.60;
+    
+    if lambda <= 0.05 || lambda > 1.2
+        cost = 1e6;
+        return;
+    end
+
+    c_root = 2 * S_target / (b * (1 + lambda));
+    c_tip = lambda * c_root;
+
+    x = [b, c_root, lambda, delta_tw, alpha_rt];
+    [CDi, CL, alpha_eff] = computeLoss(x, N);
+
+    CL_target = 1.1 * initial_C_L;
+
+    % Weights
+    w_eq = 2000.0;
+    w_ineq = 5000.0;
+
+    pen = 0;
+    % Equality: Target lift
+    pen = pen + w_eq * (CL - CL_target)^2;
+
+    % Inequality 1: Tip chord >= 0.05 m
+    if c_tip < 0.05
+        pen = pen + w_ineq * (0.05 - c_tip)^2;
+    end
+
+    % Inequality 2: Max stall limit <= 14 deg
+    if max(alpha_eff) > 14.0
+        pen = pen + w_ineq * (max(alpha_eff) - 14.0)^2;
+    end
+
+    % Inequality 3: Root-first stall margin (Washout >= 2 deg, i.e., delta_tw <= -2 deg)
+    tw_deg = rad2deg(delta_tw);
+    if tw_deg > -2.0
+        pen = pen + w_ineq * (tw_deg - (-2.0))^2;
+    end
+
+    % Taper bounds [0.20, 1.00]
+    if lambda > 1.00
+        pen = pen + w_ineq * (lambda - 1.00)^2;
+    elseif lambda < 0.20
+        pen = pen + w_ineq * (0.20 - lambda)^2;
+    end
+
+    % Alpha_root bounds [0, 14 deg]
+    if alpha_rt < 0
+        pen = pen + w_ineq * (-alpha_rt)^2;
+    elseif alpha_rt > deg2rad(14)
+        pen = pen + w_ineq * (alpha_rt - deg2rad(14))^2;
+    end
+
+    cost = CDi + pen;
 end
