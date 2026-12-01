@@ -13,6 +13,7 @@ function p = plot_data()
     p.ld               = @plotLD;
     p.optimizedWing    = @plotOptimizedWing;
     p.render3D         = @plotWing3D;
+    p.calibrationMap   = @plotCalibrationMap;
 end
 
 
@@ -366,4 +367,28 @@ function plotCenterOfPressure(data)
     xlim([-6, 21]);
     ylim([0.15, 0.45]);
     legend('Location', 'northwest');
+end
+
+function plotCalibrationMap(AR_grid, h_grid, RMSE_grid, AR_opt, h_opt, c, ge_method)
+    % PLOTCALIBRATIONMAP Plot RMSE contour over physical (AR, h/c) space.
+
+    figure;
+    theme("light");
+    hold on;
+
+    contourf(AR_grid, h_grid / c, RMSE_grid, 25, 'LineColor', 'none');
+    cb = colorbar;
+    cb.Label.String = 'RMSE in C_L';
+    colormap('parula');
+
+    plot(AR_opt, h_opt / c, 'rp', 'MarkerSize', 12, ...
+        'MarkerFaceColor', 'r', ...
+        'DisplayName', sprintf('Fit (AR=%.2f, h/c=%.2f)', AR_opt, h_opt / c));
+
+    xlabel('Effective Aspect Ratio, AR');
+    ylabel('Normalized Ground Clearance, h / c');
+    title(sprintf('(%s) Calibration Error Map in Physical Channel Bounds', ...
+        char(ge_method)));
+    legend('Location', 'northeast');
+    grid on;
 end

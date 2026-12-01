@@ -46,44 +46,65 @@ lin_idx   = (data.alpha >= alpha_lin_min) & (data.alpha <= alpha_lin_max);
 alpha_fit = data.alpha(lin_idx);
 CL_fit    = data.CL(lin_idx);
 
+% Estimate and remove small experimental zero-lift offset alpha_0
+lin_poly = polyfit(alpha_fit, CL_fit, 1);
+alpha_0  = -lin_poly(2) / lin_poly(1);      % [deg], ~ -0.12 deg
+fprintf('Estimated experimental zero-lift offset: alpha_0 = %.3f deg\n', alpha_0);
+
+% Physical UNFOLD water-channel bounds (0.6 m x 0.6 m test section, splitter plate)
+AR_bounds = [1.0, 8.0];                     % b_geom < 0.6 m -> AR_eff < 2*(0.6/c) = 8
+h_bounds  = [0.1 * c, 0.30];                % Wall distance cannot exceed half channel width
+
 opts       = optimset('Display', 'off');
 alpha_plot = 8;
 
+% Build a coarse physical grid first (avoids bad local minima and feeds contour plot)
+AR_grid   = linspace(AR_bounds(1), AR_bounds(2), 35);
+h_grid    = linspace(h_bounds(1),  h_bounds(2),  35);
+RMSE_grid = zeros(numel(h_grid), numel(AR_grid));
+
 switch lower(string(ge_method))
     case "linear"
-        N_modes = 20;
-        loss_fn = @(p) sum( ...
-            (eq.liftingLineGE(alpha_fit, p(1), p(2), c, N_modes) - CL_fit).^2);
-        p0      = [4.0, 0.15];
-        p_opt   = fminsearch(loss_fn, p0, opts);
-
-        AR_opt = p_opt(1);
-        h_opt  = p_opt(2);
-
-        data.CL_LLT_GE = eq.liftingLineGE( ...
-            data.alpha, AR_opt, h_opt, c, N_modes);
-        data.CL_2D_GE  = eq.lumpedVortex2D(data.alpha, h_opt, c);
-        [~, ~, ~, ~, dist] = eq.liftingLineGE( ...
-            alpha_plot, AR_opt, h_opt, c, N_modes, u_infinity);
-
+        N_modes  = 20;
+        model_fn = @(a, AR, h) eq.liftingLineGE(a, AR, h, c, N_modes);
     case "coupled"
-        N_modes = 15;
-        loss_fn = @(p) lossCoupled( ...
-            p, eq, alpha_fit, CL_fit, c, u_infinity, N_modes);
-        p0      = [4.0, 0.10];
-        p_opt   = fminsearch(loss_fn, p0, opts);
-
-        AR_opt = p_opt(1);
-        h_opt  = p_opt(2);
-
-        data.CL_coupled = eq.coupledLLT_GE( ...
-            data.alpha, AR_opt, h_opt, c, u_infinity, N_modes);
-        [~, dist] = eq.coupledLLT_GE( ...
-            alpha_plot, AR_opt, h_opt, c, u_infinity, N_modes);
-
+        N_modes  = 15;
+        model_fn = @(a, AR, h) eq.coupledLLT_GE(a, AR, h, c, u_infinity, N_modes);
     otherwise
         error('Unknown ge_method "%s". Use ''linear'' or ''coupled''.', ...
             string(ge_method));
+end
+
+% Grid search over physical (AR, h) space
+for ih = 1:numel(h_grid)
+    for iAR = 1:numel(AR_grid)
+        CL_try = model_fn(alpha_fit - alpha_0, AR_grid(iAR), h_grid(ih));
+        RMSE_grid(ih, iAR) = sqrt(mean((CL_try - CL_fit).^2));
+    end
+end
+
+[~, min_idx]     = min(RMSE_grid(:));
+[ih_min, iAR_min] = ind2sub(size(RMSE_grid), min_idx);
+p0 = [AR_grid(iAR_min), h_grid(ih_min)];
+
+% Polish with bounded fminsearch
+loss_fn = @(p) lossGE(p, model_fn, alpha_fit - alpha_0, CL_fit, AR_bounds, h_bounds);
+p_opt   = fminsearch(loss_fn, p0, opts);
+
+AR_opt = p_opt(1);
+h_opt  = p_opt(2);
+
+% Evaluate calibrated model on full dataset and extract spanwise distribution
+if lower(string(ge_method)) == "linear"
+    data.CL_LLT_GE = eq.liftingLineGE(data.alpha - alpha_0, AR_opt, h_opt, c, N_modes);
+    data.CL_2D_GE  = eq.lumpedVortex2D(data.alpha - alpha_0, h_opt, c);
+    [~, ~, ~, ~, dist] = eq.liftingLineGE( ...
+        alpha_plot - alpha_0, AR_opt, h_opt, c, N_modes, u_infinity);
+else
+    data.CL_coupled = eq.coupledLLT_GE( ...
+        data.alpha - alpha_0, AR_opt, h_opt, c, u_infinity, N_modes);
+    [~, dist] = eq.coupledLLT_GE( ...
+        alpha_plot - alpha_0, AR_opt, h_opt, c, u_infinity, N_modes);
 end
 
 fprintf('[%s] Fitted effective AR = %.3f, h = %.4f m (h/c = %.2f)\n', ...
@@ -94,8 +115,8 @@ p.closeAll();
 p.lift(data);
 p.moment(data);
 p.comparison(data, AR_opt, h_opt);
+p.calibrationMap(AR_grid, h_grid, RMSE_grid, AR_opt, h_opt, c, ge_method);
 p.ld(data);
-
 
 %% 4. Wing Shape Optimization (Selected Case Study)
 N_modes_opt = 15;
@@ -251,27 +272,20 @@ fprintf(['Mean experimental x_cp/c (attached): %.3f +/- %.3f ', ...
 p.centerOfPressure(data);
 
 
-%% Local Helper Functions
-function err = lossCoupled(p, eq, alpha_fit, CL_fit, c, U_inf, N)
-    % LOSSCOUPLED Return squared lift-fit error with parameter bounds.
-    % err = lossCoupled(p, eq, alpha_fit, CL_fit, c, U_inf, N) uses
-    % p = [aspectRatio, height], angles in degrees, lengths in metres,
-    % speed in m/s, and N Fourier modes. eq is returned by equations().
-    % Returns 1e9 outside AR in [0.5, 20] or h/c in [0.1, 5].
 
-    AR_bounds = [0.5, 20.0];
-    hc_bounds = [0.1, 5.0];
+%% Local Helper Functions
+function err = lossGE(p, model_fn, alpha_shifted, CL_fit, AR_bounds, h_bounds)
+    % LOSSGE Return squared lift-fit error inside physical channel bounds.
 
     AR = p(1);
     h  = p(2);
 
-    out_of_bounds = (AR < AR_bounds(1)) || (AR > AR_bounds(2)) || ...
-                    (h < hc_bounds(1)*c) || (h > hc_bounds(2)*c);
-    if out_of_bounds
+    if (AR < AR_bounds(1)) || (AR > AR_bounds(2)) || ...
+       (h  < h_bounds(1))  || (h  > h_bounds(2))
         err = 1e9;
         return;
     end
 
-    CL_pred = eq.coupledLLT_GE(alpha_fit, AR, h, c, U_inf, N);
+    CL_pred = model_fn(alpha_shifted, AR, h);
     err     = sum((CL_pred - CL_fit).^2);
 end
