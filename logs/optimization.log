@@ -1,0 +1,60 @@
+Wing Shape Optimization Log (2026-12-01 14:29:06)
+Case Study : enhanced (Enhanced Constraints)
+Solver     : fminsearch (exterior penalty)
+Area Knob  : S_factor = 1.000 (S_target = 0.0900 m^2)
+Exit Flag  : 1
+Message    : Optimization terminated:
+ the current x satisfies the termination criteria using OPTIONS.TolX of 1.000000e-04 
+ and F(X) satisfies the convergence criteria using OPTIONS.TolFun of 1.000000e-04 
+
+
+--- Solver Iteration Trace ---
+ 
+ Iteration   Func-count         f(x)         Procedure
+     0            1          38.4297         
+     1            4          24.4008         initial simplex
+     2            6          24.4008         contract inside
+     3            7          24.4008         reflect
+     4            9          14.7707         expand
+     5           11          3.59632         expand
+     6           13        0.0694901         expand
+     7           14        0.0694901         reflect
+     8           16        0.0694901         contract outside
+     9           18        0.0694901         contract inside
+    10           20        0.0694901         contract outside
+    11           22        0.0694901         contract inside
+    12           23        0.0694901         reflect
+    13           25        0.0694901         contract inside
+    14           27        0.0443122         contract inside
+    15           29         0.037921         contract inside
+    16           31         0.037921         contract outside
+    17           33        0.0350932         contract inside
+    18           35        0.0333656         reflect
+    19           37        0.0333656         contract outside
+    20           39        0.0330568         contract inside
+    21           40        0.0330568         reflect
+    22           42        0.0330568         contract inside
+    23           44        0.0329344         contract inside
+    24           46        0.0328906         contract inside
+    25           48        0.0328906         contract inside
+    26           50        0.0328659         contract inside
+    27           52        0.0328494         contract inside
+    28           54        0.0328408         contract inside
+    29           56        0.0328408         contract inside
+    30           58        0.0328371         contract inside
+    31           60        0.0328355         contract inside
+    32           62        0.0328332         contract inside
+    33           64        0.0328332         contract inside
+    34           66        0.0328331         contract inside
+    35           68        0.0328329         contract inside
+    36           70        0.0328328         contract inside
+    37           72        0.0328325         contract inside
+    38           74        0.0328325         contract inside
+    39           76        0.0328325         contract inside
+    40           78        0.0328325         contract inside
+ 
+Optimization terminated:
+ the current x satisfies the termination criteria using OPTIONS.TolX of 1.000000e-04 
+ and F(X) satisfies the convergence criteria using OPTIONS.TolFun of 1.000000e-04 
+
+
