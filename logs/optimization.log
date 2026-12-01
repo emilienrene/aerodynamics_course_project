@@ -1,4 +1,4 @@
-Wing Shape Optimization Log (2026-12-01 14:29:06)
+Wing Shape Optimization Log (2026-12-01 14:53:49)
 Case Study : enhanced (Enhanced Constraints)
 Solver     : fminsearch (exterior penalty)
 Area Knob  : S_factor = 1.000 (S_target = 0.0900 m^2)

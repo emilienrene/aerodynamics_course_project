@@ -56,7 +56,6 @@ AR_bounds = [1.0, 8.0];                     % b_geom < 0.6 m -> AR_eff < 2*(0.6/
 h_bounds  = [0.1 * c, 0.30];                % Wall distance cannot exceed half channel width
 
 opts       = optimset('Display', 'off');
-alpha_plot = 8;
 
 % Build a coarse physical grid first (avoids bad local minima and feeds contour plot)
 AR_grid   = linspace(AR_bounds(1), AR_bounds(2), 35);
@@ -94,17 +93,13 @@ p_opt   = fminsearch(loss_fn, p0, opts);
 AR_opt = p_opt(1);
 h_opt  = p_opt(2);
 
-% Evaluate calibrated model on full dataset and extract spanwise distribution
+% Evaluate calibrated model on full dataset
 if lower(string(ge_method)) == "linear"
     data.CL_LLT_GE = eq.liftingLineGE(data.alpha - alpha_0, AR_opt, h_opt, c, N_modes);
     data.CL_2D_GE  = eq.lumpedVortex2D(data.alpha - alpha_0, h_opt, c);
-    [~, ~, ~, ~, dist] = eq.liftingLineGE( ...
-        alpha_plot - alpha_0, AR_opt, h_opt, c, N_modes, u_infinity);
 else
     data.CL_coupled = eq.coupledLLT_GE( ...
         data.alpha - alpha_0, AR_opt, h_opt, c, u_infinity, N_modes);
-    [~, dist] = eq.coupledLLT_GE( ...
-        alpha_plot - alpha_0, AR_opt, h_opt, c, u_infinity, N_modes);
 end
 
 fprintf('[%s] Fitted effective AR = %.3f, h = %.4f m (h/c = %.2f)\n', ...
@@ -129,7 +124,7 @@ lift_gain   = 1.1;
 CL_target   = lift_gain * initial_C_L;
 
 x0 = [b_init, c_root_init, lambda_init, twist_init, alpha_init];
-[CDi_init, CL_init, ~] = eq.computeLoss(x0, N_modes_opt);
+[CDi_init, CL_init, ~, dist0] = eq.computeLoss(x0, N_modes_opt, u_infinity);
 
 % Matched-lift baseline wing for apples-to-apples drag comparison
 alpha_base_matched           = deg2rad(initial_alpha) * (CL_target / CL_init);
@@ -223,7 +218,8 @@ alpha_rt_opt = rad2deg(x_opt(5));
 S_opt        = 0.5 * c_root_opt * (1 + lambda_opt) * b_opt;
 AR_opt_wing  = b_opt^2 / S_opt;
 
-[CDi_opt, CL_opt, alpha_eff_opt] = eq.computeLoss(x_opt, N_modes_opt);
+[CDi_opt, CL_opt, alpha_eff_opt, dist_opt] = eq.computeLoss( ...
+    x_opt, N_modes_opt, u_infinity);
 
 fprintf('\n=== WING OPTIMIZATION RESULTS (%s) ===\n', upper(opt_label));
 fprintf('Baseline (Initial)  : b=%.2fm, c=%.2fm, AR=4.00, C_L=%.4f, C_Di=%.5f\n', ...
@@ -246,30 +242,7 @@ fprintf('Solver log written  : %s\n', log_path);
 
 p.optimizedWing(x0, x_opt, eq, x0_matched, opt_label);
 p.render3D(x0, x_opt, opt_label);
-p.spanwise(dist, alpha_plot, AR_opt, h_opt, c);
-
-
-%% 5. Center of Pressure Analysis
-cp_lift_thresh = 0.05;
-valid_cp       = abs(data.CL) > cp_lift_thresh;
-
-data.xcp           = NaN(height(data), 1);
-data.xcp(valid_cp) = eq.xcp(data.CL(valid_cp), data.CM_LE(valid_cp));
-
-data.xcp_std           = NaN(height(data), 1);
-data.xcp_std(valid_cp) = (1 ./ abs(data.CL(valid_cp))) .* sqrt( ...
-    data.CM_LEstd(valid_cp).^2 + ...
-    (data.xcp(valid_cp) .* data.CLstd(valid_cp)).^2);
-
-att_idx = valid_cp & ...
-          (data.alpha >= alpha_lin_min) & ...
-          (data.alpha <= alpha_lin_max);
-
-fprintf(['Mean experimental x_cp/c (attached): %.3f +/- %.3f ', ...
-         '(Theory: 0.250)\n'], ...
-    mean(data.xcp(att_idx)), std(data.xcp(att_idx)));
-
-p.centerOfPressure(data);
+p.spanwise(dist0, dist_opt, x0, x_opt, opt_label);
 
 
 

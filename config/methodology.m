@@ -5,4 +5,4 @@ ge_method = 'linear';
 % Selected wing optimization case study: 'original' or 'enhanced'. Enhanced
 % simply adds a constraint on wing surface S = S_factor * original_surface
 % and enforces a minimal washout of 2 degrees for root-first stall.
-opt_case = 'enhanced';
+opt_case = 'original';
