@@ -387,16 +387,24 @@ function plotSpanwise(dist0, dist_opt, x0, x_opt, opt_label)
 end
 
 function plotCalibrationMap(AR_grid, h_grid, RMSE_grid, AR_opt, h_opt, c, ge_method)
-    % PLOTCALIBRATIONMAP Plot RMSE contour over physical (AR, h/c) space.
+    % PLOTCALIBRATIONMAP Plot log-scale RMSE contour over physical (AR, h/c) space.
 
     figure;
     theme("light");
     hold on;
 
-    contourf(AR_grid, h_grid / c, RMSE_grid, 25, 'LineColor', 'none');
-    cb = colorbar;
-    cb.Label.String = 'RMSE in C_L';
+    % Floor at a tiny positive value to avoid log10(0)
+    Z = max(RMSE_grid, 1e-6);
+    levels = logspace(log10(min(Z(:))), log10(max(Z(:))), 30);
+
+    contourf(AR_grid, h_grid / c, Z, levels, 'LineColor', 'none');
+    contour(AR_grid, h_grid / c, Z, [1 1] * 1.5 * min(Z(:)), ...
+        'w--', 'LineWidth', 1.5, 'DisplayName', '1.5\times Min RMSE');
+    set(gca, 'ColorScale', 'log');
     colormap('parula');
+
+    cb = colorbar;
+    cb.Label.String = 'RMSE in C_L (log scale)';
 
     plot(AR_opt, h_opt / c, 'rp', 'MarkerSize', 12, ...
         'MarkerFaceColor', 'r', ...
