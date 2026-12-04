@@ -1,19 +1,18 @@
 function p = plot_data()
     % PLOT_DATA Return handles for all project plotting operations.
     % p = plot_data() exposes closeAll, lift, moment, comparison, ld,
-    % optimizedWing, render3D, spanwise, and centerOfPressure.
+    % optimizedWing, render3D, spanwise, and calibrationMap.
     % Plot functions create figures and return no values.
 
-    p.closeAll         = @closePlots;
-    p.spanwise         = @plotSpanwise;
-    p.centerOfPressure = @plotCenterOfPressure;
-    p.lift             = @plotLift;
-    p.moment           = @plotMoment;
-    p.comparison       = @plotComparison;
-    p.ld               = @plotLD;
-    p.optimizedWing    = @plotOptimizedWing;
-    p.render3D         = @plotWing3D;
-    p.calibrationMap   = @plotCalibrationMap;
+    p.closeAll      = @closePlots;
+    p.spanwise      = @plotSpanwise;
+    p.lift          = @plotLift;
+    p.moment        = @plotMoment;
+    p.comparison    = @plotComparison;
+    p.ld            = @plotLD;
+    p.optimizedWing = @plotOptimizedWing;
+    p.render3D      = @plotWing3D;
+    p.calibrationMap = @plotCalibrationMap;
 end
 
 
@@ -313,60 +312,78 @@ function closePlots()
 end
 
 
-function plotSpanwise(dist, alpha_plot, AR_opt, h_opt, c)
-    % PLOTSPANWISE Plot effective incidence and circulation vs. span.
-    % plotSpanwise(dist, alpha_plot, AR_opt, h_opt, c) uses dist.y in
-    % metres, dist.alpha_eff in degrees, and dist.Gamma in m^2/s.
-    % alpha_plot is geometric incidence in degrees; AR_opt is aspect
-    % ratio; h_opt and c are height and chord in metres.
+function plotSpanwise(dist0, dist_opt, x0, x_opt, opt_label)
+    % PLOTSPANWISE Compare spanwise incidence and circulation distributions.
+    % plotSpanwise(dist0, dist_opt, x0, x_opt, opt_label) plots the
+    % pre-optimization wing (left) at its initial AoA and C_L against
+    % the optimized wing (right) at its cruise AoA and enhanced C_L.
+    % dist0 and dist_opt are returned by computeLoss.
 
-    figure;
+    if (nargin < 5) || isempty(opt_label)
+        opt_label = 'Optimized';
+    end
+
+    y_half_max = 0.5 * max(x0(1), x_opt(1));
+    y_lim      = [-y_half_max, y_half_max];
+    a_min      = min([0; dist0.alpha_eff; dist_opt.alpha_eff]);
+    a_max      = max([dist0.alpha_geom; dist0.alpha_eff; ...
+                      dist_opt.alpha_geom; dist_opt.alpha_eff]);
+    a_lim      = [a_min, a_max * 1.12];
+    g_lim      = [0, max([dist0.Gamma; dist_opt.Gamma]) * 1.12];
+
+    figure('Name', 'Spanwise Distributions: Pre-Opt vs Optimized', ...
+        'Position', [80, 80, 1050, 620]);
     theme("light");
 
-    subplot(2, 1, 1);
+    subplot(2, 2, 1);
     hold on;
     grid on;
-    plot(dist.y, dist.alpha_eff, 'b-o', ...
-        'LineWidth', 1.5, 'MarkerSize', 4);
-    yline(alpha_plot, '--k', ...
-        sprintf('Geometric \\alpha = %g^\\circ', alpha_plot));
-    xlabel('Spanwise position y [m]');
+    plot(dist0.y_int, dist0.alpha_eff, 'k-o', ...
+        'LineWidth', 1.5, 'MarkerSize', 4, 'DisplayName', '\alpha_{eff}(y)');
+    plot(dist0.y_int, dist0.alpha_geom, 'k--', ...
+        'LineWidth', 1.1, 'DisplayName', 'Geometric \alpha(y)');
     ylabel('\alpha_{eff} [deg]');
-    title(sprintf( ...
-        'Spanwise Distributions at \\alpha = %g^\\circ (AR = %.2f, h/c = %.2f)', ...
-        alpha_plot, AR_opt, h_opt/c));
+    xlim(y_lim);
+    ylim(a_lim);
+    title(sprintf('Pre-Optimization (\\alpha = %.1f^\\circ, C_L = %.3f)', ...
+        rad2deg(x0(5)), dist0.CL));
+    legend('Location', 'best');
 
-    subplot(2, 1, 2);
+    subplot(2, 2, 2);
     hold on;
     grid on;
-    plot(dist.y, dist.Gamma, 'r-o', ...
+    plot(dist_opt.y_int, dist_opt.alpha_eff, 'b-s', ...
+        'LineWidth', 1.5, 'MarkerSize', 4, 'DisplayName', '\alpha_{eff}(y)');
+    plot(dist_opt.y_int, dist_opt.alpha_geom, 'k--', ...
+        'LineWidth', 1.1, 'DisplayName', 'Geometric \alpha(y)');
+    ylabel('\alpha_{eff} [deg]');
+    xlim(y_lim);
+    ylim(a_lim);
+    title(sprintf('%s (\\alpha_{root} = %.1f^\\circ, C_L = %.3f)', ...
+        opt_label, rad2deg(x_opt(5)), dist_opt.CL));
+    legend('Location', 'best');
+
+    subplot(2, 2, 3);
+    hold on;
+    grid on;
+    plot(dist0.y, dist0.Gamma, 'r-o', ...
         'LineWidth', 1.5, 'MarkerSize', 4);
     xlabel('Spanwise position y [m]');
     ylabel('\Gamma(y) [m^2/s]');
-end
+    xlim(y_lim);
+    ylim(g_lim);
 
-
-function plotCenterOfPressure(data)
-    % PLOTCENTEROFPRESSURE Plot normalized pressure-centre position.
-    % plotCenterOfPressure(data) requires alpha in degrees,
-    % xcp = x_cp/c, and xcp_std. A reference line marks the
-    % quarter-chord position.
-
-    figure;
-    theme("light");
+    subplot(2, 2, 4);
     hold on;
     grid on;
+    plot(dist_opt.y, dist_opt.Gamma, 'r-s', ...
+        'LineWidth', 1.5, 'MarkerSize', 4);
+    xlabel('Spanwise position y [m]');
+    ylabel('\Gamma(y) [m^2/s]');
+    xlim(y_lim);
+    ylim(g_lim);
 
-    errorbar(data.alpha, data.xcp, data.xcp_std, 'ko', ...
-        'DisplayName', 'Experiment x_{cp}/c');
-    yline(0.25, 'r--', 'LineWidth', 1.6, ...
-        'DisplayName', 'Theory (c/4 = 0.25)');
-    xlabel('\alpha [deg]');
-    ylabel('x_{cp} / c');
-    title('Center of Pressure Location vs. Angle of Attack');
-    xlim([-6, 21]);
-    ylim([0.15, 0.45]);
-    legend('Location', 'northwest');
+    sgtitle('Spanwise Distributions (Note: different \alpha and C_L)');
 end
 
 function plotCalibrationMap(AR_grid, h_grid, RMSE_grid, AR_opt, h_opt, c, ge_method)

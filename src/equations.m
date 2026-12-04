@@ -1,11 +1,10 @@
 function eq = equations()
     % EQUATIONS Return function handles for aerodynamic models and objectives.
     % eq = equations() provides cl2D, inducedAngle, downwash, cdi, dw,
-    % liftingLineGE, lumpedVortex2D, coupledLLT_GE, xcp, prandtlCoeff,
+    % liftingLineGE, lumpedVortex2D, coupledLLT_GE, prandtlCoeff,
     % computeLoss, wingConstraints, penalizedLoss, and penalizedLossFixedArea.
     % cl2D and inducedAngle use degrees; downwash uses matching velocity
-    % units. xcp returns -CM_LE/CL; callers must mask near-zero lift
-    % coefficients. dw takes a circulation increment and spanwise coordinates
+    % units. dw takes a circulation increment and spanwise coordinates
     % and height in consistent units; its kernel is singular at y = y0.
 
     eq.cl2D                   = @(alpha) 2*pi .* deg2rad(alpha);
@@ -18,7 +17,6 @@ function eq = equations()
                                 -(dgamma ./ (4*pi)) .* ( ...
                                     1 ./ (y - y0) - ...
                                     (y - y0) ./ ((y - y0).^2 + (2*h).^2));
-    eq.xcp                    = @(CL, CM_LE) -CM_LE ./ CL;
 
     eq.liftingLineGE          = @solveLiftingLineGE;
     eq.lumpedVortex2D         = @solveLumpedVortex2D;
@@ -190,16 +188,20 @@ function [CL, dist] = solveCoupledLLT_GE(alpha_deg, AR, h, c, U_inf, N)
 end
 
 
-function [CDi, CL, alpha_eff] = computeLoss(x, N)
+function [CDi, CL, alpha_eff, dist] = computeLoss(x, N, U_inf)
     % COMPUTELOSS Evaluate induced drag, lift, and effective incidence.
-    % [CDi, CL, alpha_eff] = computeLoss(x, N) uses
+    % [CDi, CL, alpha_eff, dist] = computeLoss(x, N, U_inf) uses
     % x = [span, rootChord, taperRatio, tipTwist, rootIncidence],
-    % with lengths in metres and angles in radians. N defaults to 15.
-    % CDi and CL are scalar coefficients; alpha_eff is an N-element
-    % column in degrees, ordered from near the tip to the root.
+    % with lengths in metres, angles in radians, N (default 15), and
+    % speed U_inf in m/s (default 1). CDi and CL are scalar coefficients;
+    % alpha_eff is an N-element column in degrees from tip to root.
+    % Optional dist contains full-span y, Gamma, alpha_eff, and geometry.
 
     if (nargin < 2) || isempty(N)
         N = 15;
+    end
+    if (nargin < 3) || isempty(U_inf)
+        U_inf = 1.0;
     end
 
     b        = x(1);
@@ -228,6 +230,19 @@ function [CDi, CL, alpha_eff] = computeLoss(x, N)
 
     alpha_i   = W_mat * A;
     alpha_eff = rad2deg(alpha_dist - alpha_i);
+
+    if nargout > 3
+        y_half     = (b / 2) * cos(theta);
+        Gamma_half = 2 * b * U_inf * (sin_nt * A);
+        alpha_g    = rad2deg(alpha_dist);
+
+        dist.y          = [-b/2; -y_half; flipud(y_half(1:end-1)); b/2];
+        dist.Gamma      = [0; Gamma_half; flipud(Gamma_half(1:end-1)); 0];
+        dist.y_int      = [-y_half; flipud(y_half(1:end-1))];
+        dist.alpha_eff  = [alpha_eff; flipud(alpha_eff(1:end-1))];
+        dist.alpha_geom = [alpha_g; flipud(alpha_g(1:end-1))];
+        dist.CL         = CL;
+    end
 end
 
 
