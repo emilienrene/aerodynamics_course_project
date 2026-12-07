@@ -40,7 +40,7 @@ docs/optimization_documentation.pdf
     Explains the whole storyline and reasoning w.r.t. optimization as told 
     during the presentation.
 
-docs/presentation.pdf
+docs/group20.pdf
     Slides used in our presentation.
 
 .gitattributes
