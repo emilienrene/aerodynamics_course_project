@@ -80,12 +80,13 @@ function plotComparison(data, AR_opt, h_opt)
     end
     plot(data.alpha, cl_3d, 'r-', 'LineWidth', 1.8, ...
         'DisplayName', legend_llt);
-
+    %{ 
+    Not used anymore 
     if ismember('CL_2D_GE', data.Properties.VariableNames)
         plot(data.alpha, data.CL_2D_GE, 'b-.', 'LineWidth', 1.2, ...
             'DisplayName', '2D Lumped Vortex + GE');
     end
-
+    %}
     xlabel('\alpha [deg]');
     ylabel('C_L');
     title('Lift coefficient comparison with Ground Effect');

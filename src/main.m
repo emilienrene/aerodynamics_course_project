@@ -61,8 +61,8 @@ h_bounds  = [0.1 * c, 0.30];                % Wall distance cannot exceed half c
 opts       = optimset('Display', 'off');
 
 % Build a coarse physical grid first (avoids bad local minima and feeds contour plot)
-AR_grid   = linspace(AR_bounds(1), AR_bounds(2), 35);
-h_grid    = linspace(h_bounds(1),  h_bounds(2),  35);
+AR_grid   = linspace(AR_bounds(1), AR_bounds(2), 50);
+h_grid    = linspace(h_bounds(1),  h_bounds(2),  50);
 RMSE_grid = zeros(numel(h_grid), numel(AR_grid));
 
 switch lower(string(ge_method))
