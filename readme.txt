@@ -40,6 +40,9 @@ docs/optimization_documentation.pdf
     Explains the whole storyline and reasoning w.r.t. optimization as told 
     during the presentation.
 
+docs/presentation.pdf
+    Slides used in our presentation.
+
 .gitattributes
     Defines how Git handles line endings and binary files.
 
