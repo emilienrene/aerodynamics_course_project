@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 Wing Shape Optimization Log (2026-12-07 16:25:30)
+=======
+Wing Shape Optimization Log (2026-12-07 14:59:29)
+>>>>>>> b7f353a9f10ff7df54c49830b4e13741d35a0f59
 Case Study : enhanced (Enhanced Constraints)
 Solver     : fminsearch (exterior penalty)
 Area Knob  : S_factor = 1.000 (S_target = 0.0900 m^2)
