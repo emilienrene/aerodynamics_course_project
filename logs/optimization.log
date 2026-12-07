@@ -1,8 +1,8 @@
-Wing Shape Optimization Log (2026-12-07 10:48:03)
+Wing Shape Optimization Log (2026-12-07 14:42:25)
 Case Study : enhanced (Enhanced Constraints)
 Solver     : fminsearch (exterior penalty)
 Area Knob  : S_factor = 1.000 (S_target = 0.0900 m^2)
-Minimum washout: 4 deg
+Minimum washout: 2 deg
 Exit Flag  : 1
 Message    : Optimization terminated:
  the current x satisfies the termination criteria using OPTIONS.TolX of 1.000000e-04 
@@ -12,44 +12,47 @@ Message    : Optimization terminated:
 --- Solver Iteration Trace ---
  
  Iteration   Func-count         f(x)         Procedure
-     0            1          80.4141         
-     1            4          59.4066         initial simplex
-     2            6          59.4066         contract inside
-     3            7          59.4066         reflect
-     4            9           45.184         expand
-     5           11          21.8309         expand
-     6           12          21.8309         reflect
-     7           14         0.458329         expand
-     8           16        0.0359481         reflect
-     9           17        0.0359481         reflect
-    10           19        0.0359481         contract inside
-    11           21        0.0359481         contract inside
-    12           23        0.0359481         contract inside
-    13           25        0.0359481         contract outside
-    14           27        0.0359481         contract inside
-    15           28        0.0359481         reflect
-    16           30        0.0359481         contract inside
-    17           32        0.0359481         contract outside
-    18           34        0.0359481         contract inside
-    19           36        0.0355462         reflect
-    20           38        0.0345101         contract inside
-    21           40        0.0339275         contract inside
-    22           42        0.0336907         contract inside
-    23           44        0.0336704         contract inside
-    24           46        0.0334994         contract inside
-    25           48        0.0334199         contract inside
-    26           50        0.0333673         contract inside
-    27           52        0.0333673         contract inside
-    28           54        0.0333458         contract inside
-    29           56         0.033338         contract inside
-    30           58         0.033326         contract inside
-    31           60         0.033326         contract inside
-    32           62        0.0333241         contract inside
-    33           64        0.0333226         contract inside
-    34           66        0.0333207         contract inside
-    35           68        0.0333207         contract inside
-    36           70        0.0333206         contract inside
-    37           72        0.0333202         contract inside
+     0            1          38.4297         
+     1            4          24.4008         initial simplex
+     2            6          24.4008         contract inside
+     3            7          24.4008         reflect
+     4            9          14.7707         expand
+     5           11          3.59632         expand
+     6           13        0.0694901         expand
+     7           14        0.0694901         reflect
+     8           16        0.0694901         contract outside
+     9           18        0.0694901         contract inside
+    10           20        0.0694901         contract outside
+    11           22        0.0694901         contract inside
+    12           23        0.0694901         reflect
+    13           25        0.0694901         contract inside
+    14           27        0.0443122         contract inside
+    15           29         0.037921         contract inside
+    16           31         0.037921         contract outside
+    17           33        0.0350932         contract inside
+    18           35        0.0333656         reflect
+    19           37        0.0333656         contract outside
+    20           39        0.0330568         contract inside
+    21           40        0.0330568         reflect
+    22           42        0.0330568         contract inside
+    23           44        0.0329344         contract inside
+    24           46        0.0328906         contract inside
+    25           48        0.0328906         contract inside
+    26           50        0.0328659         contract inside
+    27           52        0.0328494         contract inside
+    28           54        0.0328408         contract inside
+    29           56        0.0328408         contract inside
+    30           58        0.0328371         contract inside
+    31           60        0.0328355         contract inside
+    32           62        0.0328332         contract inside
+    33           64        0.0328332         contract inside
+    34           66        0.0328331         contract inside
+    35           68        0.0328329         contract inside
+    36           70        0.0328328         contract inside
+    37           72        0.0328325         contract inside
+    38           74        0.0328325         contract inside
+    39           76        0.0328325         contract inside
+    40           78        0.0328325         contract inside
  
 Optimization terminated:
  the current x satisfies the termination criteria using OPTIONS.TolX of 1.000000e-04 

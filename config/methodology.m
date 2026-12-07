@@ -1,6 +1,6 @@
 % Ground-effect fit method: 'linear' (3D LLT + GE) or 'coupled' (3D LLT +
-% 2D lumped vortex). We suggest using 'linear'.
-ge_method = 'coupled';
+% 2D lumped vortex). We suggest using the simplified 'linear' approach.
+ge_method = 'linear';
 
 % Selected wing optimization case study: 'original' or 'enhanced'. Enhanced
 % simply adds a constraint on wing surface S = original_surface
