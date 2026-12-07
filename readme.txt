@@ -48,3 +48,8 @@ docs/presentation.pdf
 
 .gitignore
     Lists temporary files, caches and generated MATLAB files that Git ignores.
+
+
+--> AI tools were used to generate functional blocks of code, draft 
+the slides' template, and provide further technical explanation to help us
+understand the theory deeper.
