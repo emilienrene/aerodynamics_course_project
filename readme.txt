@@ -36,6 +36,10 @@ logs/optimization.log
     Records the selected optimisation case, solver, iteration history and
     termination status for the most recent run.
 
+docs/optimization_documentation.pdf
+    Explains the whole storyline and reasoning w.r.t. optimization as told 
+    during the presentation.
+
 .gitattributes
     Defines how Git handles line endings and binary files.
 
