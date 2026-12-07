@@ -216,33 +216,41 @@ function plotWing3D(x0, x_opt, opt_label)
     [X0, Y0, Z0] = generateWingMesh(x0);
     [X1, Y1, Z1] = generateWingMesh(x_opt);
 
-    subplot(1, 2, 1);
+    % Share the chordwise scale so a short tip chord cannot crowd the ticks.
+    x_extent = [X0(:); X1(:)];
+    x_limits = [min(0, min(x_extent)), max(0.20, max(x_extent))];
+    tiledlayout(1, 2, 'Padding', 'loose', 'TileSpacing', 'loose');
+
+    nexttile;
     surf(X0, Y0, Z0, ...
         'FaceColor', [0.75, 0.78, 0.82], ...
         'EdgeColor', [0.35, 0.40, 0.45], ...
         'EdgeAlpha', 0.25, ...
         'FaceAlpha', 0.95);
-    format3DAxes();
+    format3DAxes(x_limits);
     title('Baseline Wing', 'FontSize', 11);
 
-    subplot(1, 2, 2);
+    nexttile;
     surf(X1, Y1, Z1, Z1, ...
         'EdgeColor', [0.15, 0.25, 0.45], ...
         'EdgeAlpha', 0.25, ...
         'FaceAlpha', 0.95);
     colormap(gca, 'parula');
-    format3DAxes();
+    format3DAxes(x_limits);
     title(opt_label, 'FontSize', 11);
 end
 
 
-function format3DAxes()
+function format3DAxes(x_limits)
     % FORMAT3DAXES Apply common view, lighting, and labels to 3D plots.
 
     axis equal;
     grid on;
     box on;
     view(-45, 25);
+    xlim(x_limits);
+    xticks(0:0.10:x_limits(2));
+    xtickformat('%.1f');
     camlight('headlight');
     lighting gouraud;
     xlabel('X [m]');

@@ -24,6 +24,9 @@ end
 if ~exist('opt_case', 'var')
     opt_case = 'enhanced';
 end
+if ~exist('enable_plots', 'var')
+    enable_plots = true;
+end
 
 eq = equations();
 
@@ -105,13 +108,15 @@ end
 fprintf('[%s] Fitted effective AR = %.3f, h = %.4f m (h/c = %.2f)\n', ...
     char(ge_method), AR_opt, h_opt, h_opt / c);
 
-p = plot_data();
-p.closeAll();
-p.lift(data);
-p.moment(data);
-p.comparison(data, AR_opt, h_opt);
-p.calibrationMap(AR_grid, h_grid, RMSE_grid, AR_opt, h_opt, c, ge_method);
-p.ld(data);
+if enable_plots
+    p = plot_data();
+    p.closeAll();
+    p.lift(data);
+    p.moment(data);
+    p.comparison(data, AR_opt, h_opt);
+    p.calibrationMap(AR_grid, h_grid, RMSE_grid, AR_opt, h_opt, c, ge_method);
+    p.ld(data);
+end
 
 %% 4. Wing Shape Optimization (Selected Case Study)
 N_modes_opt = 15;
@@ -171,9 +176,11 @@ switch opt_case_key
         S_orig      = b_init * c_root_init;
         S_target_s2 = S_factor * S_orig;
 
-        p0_s2           = [0.50, deg2rad(-2.0), deg2rad(initial_alpha)];
+        validateattributes(washout_min_deg, {'numeric'}, ...
+            {'real', 'scalar', 'finite', 'nonnegative'}, 'main', 'washout_min_deg');
+        p0_s2           = [0.50, -deg2rad(washout_min_deg), deg2rad(initial_alpha)];
         pen_obj_s2      = @(p) eq.penalizedLossFixedArea( ...
-            p, initial_C_L, N_modes_opt, S_target_s2);
+            p, initial_C_L, N_modes_opt, S_target_s2, washout_min_deg);
         opt_settings_s2 = optimset( ...
             'Display', 'iter', 'MaxFunEvals', 5000, 'MaxIter', 2000);
         solver_log = evalc( ...
@@ -202,6 +209,7 @@ if fid ~= -1
     if opt_case_key == "enhanced"
         fprintf(fid, 'Area Knob  : S_factor = %.3f (S_target = %.4f m^2)\n', ...
             S_factor, S_target_s2);
+        fprintf(fid, 'Minimum washout: %.4g deg\n', washout_min_deg);
     end
     fprintf(fid, 'Exit Flag  : %d\n', exitflag);
     fprintf(fid, 'Message    : %s\n', output.message);
@@ -220,6 +228,8 @@ AR_opt_wing  = b_opt^2 / S_opt;
 
 [CDi_opt, CL_opt, alpha_eff_opt, dist_opt] = eq.computeLoss( ...
     x_opt, N_modes_opt, u_infinity);
+[alpha_eff_max, idx_alpha_eff_max] = max(dist_opt.alpha_eff);
+eta_alpha_eff_max = 2 * abs(dist_opt.y_int(idx_alpha_eff_max)) / b_opt;
 
 fprintf('\n=== WING OPTIMIZATION RESULTS (%s) ===\n', upper(opt_label));
 fprintf('Baseline (Initial)  : b=%.2fm, c=%.2fm, AR=4.00, C_L=%.4f, C_Di=%.5f\n', ...
@@ -233,16 +243,19 @@ fprintf('                      S=%.4fm^2, AR=%.2f, Twist=%.2f deg\n', ...
 fprintf('Incidence & Stall   : Root AoA=%.2f deg, Tip AoA=%.2f deg\n', ...
     alpha_rt_opt, alpha_rt_opt + twist_opt);
 fprintf('                      Root a_eff=%.2f deg, Tip a_eff=%.2f deg, Max a_eff=%.2f deg (limit <= 14.0 deg)\n', ...
-    alpha_eff_opt(end), alpha_eff_opt(1), max(alpha_eff_opt));
+    alpha_eff_opt(end), alpha_eff_opt(1), alpha_eff_max);
+fprintf('                      eta_alpha_eff_max = %.4f (0 = root, 1 = tip)\n', eta_alpha_eff_max);
 fprintf('Aerodynamics        : Target C_L=%.4f, Achieved C_L=%.4f, C_Di=%.5f\n', ...
     CL_target, CL_opt, CDi_opt);
 fprintf('Drag Reduction      : %.1f%% vs Baseline at matched C_L\n', ...
     (CDi_base_matched - CDi_opt) / CDi_base_matched * 100);
 fprintf('Solver log written  : %s\n', log_path);
 
-p.optimizedWing(x0, x_opt, eq, x0_matched, opt_label);
-p.render3D(x0, x_opt, opt_label);
-p.spanwise(dist0, dist_opt, x0, x_opt, opt_label);
+if enable_plots
+    p.optimizedWing(x0, x_opt, eq, x0_matched, opt_label);
+    p.render3D(x0, x_opt, opt_label);
+    p.spanwise(dist0, dist_opt, x0, x_opt, opt_label);
+end
 
 
 

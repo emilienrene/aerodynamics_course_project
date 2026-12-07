@@ -372,10 +372,10 @@ function cost = penalizedObjective(x, initial_C_L, N)
 end
 
 
-function cost = penalizedObjectiveFixedArea(p, initial_C_L, N, S_target)
+function cost = penalizedObjectiveFixedArea(p, initial_C_L, N, S_target, washout_min_deg)
     % PENALIZEDOBJECTIVEFIXEDAREA Evaluate fixed-area wing objective.
-    % cost = penalizedObjectiveFixedArea(p, initial_C_L, N, S_target)
-    % uses p = [taperRatio, tipTwist, rootIncidence] in radians.
+    % p = [taperRatio, tipTwist, rootIncidence] with angles in radians.
+    % washout_min_deg is the minimum root minus tip incidence in degrees.
     % Span is fixed at 0.60 m; S_target is area in m^2. Defaults are
     % initial_C_L = 0.582, N = 15, and S_target = 0.09.
 
@@ -387,6 +387,9 @@ function cost = penalizedObjectiveFixedArea(p, initial_C_L, N, S_target)
     end
     if (nargin < 4) || isempty(S_target)
         S_target = 0.09;
+    end
+    if (nargin < 5) || isempty(washout_min_deg)
+        washout_min_deg = 2.0;
     end
 
     lambda   = p(1);
@@ -409,7 +412,6 @@ function cost = penalizedObjectiveFixedArea(p, initial_C_L, N, S_target)
     CL_target     = 1.1 * initial_C_L;
     c_tip_min     = 0.05;
     alpha_max_deg = 14.0;
-    washout_max   = -2.0;
 
     w_eq   = 2000.0;
     w_ineq = 5000.0;
@@ -423,10 +425,8 @@ function cost = penalizedObjectiveFixedArea(p, initial_C_L, N, S_target)
         pen = pen + w_ineq * (max(alpha_eff) - alpha_max_deg)^2;
     end
 
-    tw_deg = rad2deg(delta_tw);
-    if tw_deg > washout_max
-        pen = pen + w_ineq * (tw_deg - washout_max)^2;
-    end
+    washout_deg = -rad2deg(delta_tw);
+    pen = pen + w_ineq * max(0, washout_min_deg - washout_deg)^2;
 
     pen = pen + w_ineq * ( ...
         boxPenalty(lambda, [0.20, 1.00]) + ...
